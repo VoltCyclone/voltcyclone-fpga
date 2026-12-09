@@ -225,8 +225,9 @@ module pcileech_pcie_a7 #(
     // TX: merged TX (tlps_tx) -> req_gate -> dst64 -> core; req_tx_obs marks the
     // tags the core accepted. RX: src64 -> req_rx_cpl (tag restore, completion
     // accounting) -> tlps_rx fan-out. Error events are queued and counted by
-    // req_err only: the core is built without error reporting/AER, so its
-    // cfg_err_* inputs stay tied off (decision 2026-11-11, count only).
+    // req_err only: the core is built without AER and its cfg_err_* inputs
+    // are tied low, so it never reports a user error (decision 2026-11-11,
+    // count only). The tie-offs need err_reporting_if=true in the IP.
     // Tracker reset is the link session abort, shared with dst64: global rst
     // and the core user reset. Never the host subsystem reset.
     // The completion timer counts clk_pcie, so its frequency must come from
@@ -416,7 +417,8 @@ module pcileech_pcie_a7 #(
     );
 
     // Count only: aer_enabled=0 keeps every event out of the AER logging path
-    // and the cfg_err_* outputs are left unconnected (core reporting is off).
+    // and req_err's cfg_err_* outputs are left unconnected; the core's own
+    // cfg_err_* inputs are tied low below.
     pcileech_req_err i_pcileech_req_err(
         .clk                        ( clk_pcie                  ),
         .rst                        ( rst_req                   ),
