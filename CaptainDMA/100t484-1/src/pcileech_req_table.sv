@@ -151,19 +151,61 @@ module pcileech_req_table #(
             now <= now + 1'b1; presc <= 16'd0;
         end else
             presc <= presc + 16'd1;
+    // The same timebase one cycle ahead (now_la == now on the next edge), so the
+    // sweep's read stage sees the time its decision is applied at.
+    reg [W-1:0] now_la;
+    reg [15:0]  presc_la;
+    always @(posedge clk)
+        if (rst) begin
+            now_la   <= (TICK_CYCLES == 1) ? W'(1) : W'(0);
+            presc_la <= (TICK_CYCLES == 1) ? 16'd0 : 16'd1;
+        end else if (presc_la == 16'(TICK_CYCLES - 1)) begin
+            now_la <= now_la + 1'b1; presc_la <= 16'd0;
+        end else
+            presc_la <= presc_la + 16'd1;
 
-    // ---- sweep --------------------------------------------------------------------------------
-    reg  [7:0]   sw_idx;
-    wire [W+5:0] sw_iss = issr[sw_idx];
-    wire [W-1:0] sw_t, sw_q;
-    wire [W-1:0] sw_age_iss = now - sw_iss[W+4:5];
+    // ---- sweep: two stages ------------------------------------------------------------------
+    // The sweep visits entry sw_idx in cycle t. Its arithmetic (entry read, drain-base
+    // select, elapsed time, limit compare) runs a cycle earlier on rd_idx = sw_idx + 1,
+    // with now_la so it sees now(t), and is registered. In one cycle that path also
+    // fed the state enable of every entry: about 20 logic levels, the worst userclk1
+    // path (14+ ns of 16 ns, failing setup on some donors).
+    //
+    // The registered decision is exact unless the entry changed between the read and
+    // the visit. ISSUED and QUARANTINED cannot be left and re-entered in one edge, so
+    // requiring the same state in both cycles means the same entry, with the same
+    // issue record and drain base. The one shared input that can move is t_flr: an
+    // FLR in the read cycle restarts the drain of entries that drain from the FLR
+    // time, so their drain is dropped (the visit in cycle t would see an elapsed
+    // time of at most one tick, below every Q). Every limit is at least 90 us, far
+    // above one tick, so an entry issued or quarantined at that edge cannot be due
+    // in cycle t either. Decisions therefore match the single-stage sweep.
+    reg  [7:0]   sw_idx;        // visit (apply) index
+    reg  [7:0]   rd_idx;        // read index, sw_idx + 1
     reg  [W-1:0] t_flr;
+    wire [W+5:0] rd_iss = issr[rd_idx];
+    wire [1:0]   rd_st  = st[rd_idx];
+    wire         rd_fl  = fl[rd_idx];
+    wire [W-1:0] rd_t, rd_q;
+    wire [W-1:0] rd_age_iss = now_la - rd_iss[W+4:5];
     // An entry quarantined at issue was RESERVED at an FLR, so its fl is set too: the
     // issue-time arm must come first.
-    wire [W-1:0] sw_tq = sw_iss[W+5] ? sw_iss[W+4:5] : fl[sw_idx] ? t_flr : tqr[sw_idx];
-    wire [W-1:0] sw_age_q   = now - sw_tq;
+    wire         rd_base_flr = !rd_iss[W+5] && rd_fl;
+    wire [W-1:0] rd_tq = rd_iss[W+5] ? rd_iss[W+4:5] : rd_fl ? t_flr : tqr[rd_idx];
+    wire [W-1:0] rd_age_q   = now_la - rd_tq;
     pcileech_req_cto_limits #(.CLK_PCIE_HZ(CLK_PCIE_HZ), .TICK_CYCLES(TICK_CYCLES), .W(W)) i_limits (
-        .code(sw_iss[4:1]), .disable_lat(sw_iss[0]), .t_ticks(sw_t), .q_ticks(sw_q));
+        .code(rd_iss[4:1]), .disable_lat(rd_iss[0]), .t_ticks(rd_t), .q_ticks(rd_q));
+
+    reg sw_due_exp, sw_due_drn, sw_base_flr, flr_q;
+    always @(posedge clk)
+        if (rst) begin
+            sw_due_exp <= 1'b0; sw_due_drn <= 1'b0; sw_base_flr <= 1'b0; flr_q <= 1'b0;
+        end else begin
+            sw_due_exp  <= (rd_st == `REQ_ST_ISSUED) && !rd_iss[0] && (rd_age_iss >= rd_t);
+            sw_due_drn  <= (rd_st == `REQ_ST_QUARANTINED) && (rd_age_q >= rd_q);
+            sw_base_flr <= rd_base_flr;
+            flr_q       <= flr;
+        end
 
     // Sweep decisions use registered state only, so the completion lookup and
     // progress check stay off the per-entry state path. A retire of the swept
@@ -173,9 +215,10 @@ module pcileech_req_table #(
     // the same suppression from the registered sw_retired.
     wire sw_retired = (up_valid && up_retire && (up_tag == sw_idx)) ||
                       (ret_q && (ret_tag_q == sw_idx));
-    wire sw_expire_raw = (st[sw_idx] == `REQ_ST_ISSUED) && !sw_iss[0] && !ctl_disable &&
-                         (sw_age_iss >= sw_t) && !flr;   // FLR quarantines silently
-    wire sw_drain_raw  = (st[sw_idx] == `REQ_ST_QUARANTINED) && (sw_age_q >= sw_q);
+    wire sw_expire_raw = sw_due_exp && (st[sw_idx] == `REQ_ST_ISSUED) && !ctl_disable &&
+                         !flr;   // FLR quarantines silently
+    wire sw_drain_raw  = sw_due_drn && (st[sw_idx] == `REQ_ST_QUARANTINED) &&
+                         !(flr_q && sw_base_flr);
     wire sw_expire  = sw_expire_raw && !sw_retired;
 
     // ---- supersede: only the newest holder of a host tag can be unsuperseded ----------------
@@ -218,12 +261,14 @@ module pcileech_req_table #(
                 // fl needs no reset: every admission writes it.
             end
             sw_idx      <= 8'd0;
+            rd_idx      <= 8'd1;
             err_bypass  <= 1'b0;
             err_release <= 1'b0;
             to_tag      <= 8'd0;
             t_flr       <= '0;
         end else begin
             sw_idx <= sw_idx + 8'd1;
+            rd_idx <= rd_idx + 8'd1;
 
             // FLR first: the per-port updates below act on other entries, except the
             // registered retire, which is written last and wins (its completion beat

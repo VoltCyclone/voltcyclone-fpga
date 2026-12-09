@@ -24,21 +24,21 @@ MUTANTS = [
     ("quarantined counted free", "assign free[g] = (st[g] == `REQ_ST_FREE);",
      "assign free[g] = (st[g] == `REQ_ST_FREE) || (st[g] == `REQ_ST_QUARANTINED);"),
     # drain after half the window
-    ("drain at Q/2", "(sw_age_q >= sw_q);", "(sw_age_q >= (sw_q >> 1));"),
+    ("drain at Q/2", "(rd_age_q >= rd_q);", "(rd_age_q >= (rd_q >> 1));"),
     # drain measured from issue instead of the quarantine time
-    ("drain from issue time", "wire [W-1:0] sw_age_q   = now - sw_tq;",
-     "wire [W-1:0] sw_age_q   = now - sw_iss[W+4:5];"),
+    ("drain from issue time", "wire [W-1:0] rd_age_q   = now_la - rd_tq;",
+     "wire [W-1:0] rd_age_q   = now_la - rd_iss[W+4:5];"),
     # quarantine never drains: tags are lost until a link reset
-    ("no drain", "(sw_age_q >= sw_q);", "1'b0;"),
+    ("no drain", "(rd_age_q >= rd_q);", "1'b0;"),
     # FLR leaves issued requests live (no quarantine)
     ("FLR keeps ISSUED", "if (st[i] == `REQ_ST_ISSUED)   st[i] <= `REQ_ST_QUARANTINED;",
      "if (1'b0)   st[i] <= `REQ_ST_QUARANTINED;"),
     # an entry RESERVED at an FLR becomes ISSUED instead of QUARANTINED on issue
     ("FLR-reserved issue goes live", "wire iss_q = flr || fl[iss_tag];", "wire iss_q = flr;"),
     # FLR quarantine drains from the issue time instead of the FLR time
-    ("FLR drain from issue", "fl[sw_idx] ? t_flr : tqr[sw_idx];", "tqr[sw_idx];"),
+    ("FLR drain from issue", "rd_fl ? t_flr : tqr[rd_idx];", "tqr[rd_idx];"),
     # expiry before the timeout window
-    ("expire at T/2", "(sw_age_iss >= sw_t) && !flr;", "(sw_age_iss >= (sw_t >> 1)) && !flr;"),
+    ("expire at T/2", "(rd_age_iss >= rd_t);", "(rd_age_iss >= (rd_t >> 1));"),
     # registered retire (one edge late): a pending retire still reads live at the lookup
     ("pending retire not forwarded", "(ret_q && ret_tag_q == lk_tag) ? `REQ_ST_FREE : st[lk_tag];",
      "st[lk_tag];"),
@@ -46,6 +46,20 @@ MUTANTS = [
     # (spurious timeout event, double count); the lockstep bench observes it
     ("sweep ignores pending retire", "                      (ret_q && (ret_tag_q == sw_idx));",
      "                      1'b0;", "tb_req_table_equiv"),
+    # two-stage sweep: the read stage must see the visit cycle's time
+    ("read stage uses stale time", "wire [W-1:0] rd_age_iss = now_la - rd_iss[W+4:5];",
+     "wire [W-1:0] rd_age_iss = now - rd_iss[W+4:5];", "tb_req_table_equiv"),
+    # two-stage sweep: a decision read for one entry is applied to the next
+    ("read stage on the visit index", "    wire [W+5:0] rd_iss = issr[rd_idx];",
+     "    wire [W+5:0] rd_iss = issr[sw_idx];", "tb_req_table_equiv"),
+    # two-stage sweep: expire applied although the entry left ISSUED since the read
+    ("expire skips same-state check", "sw_due_exp && (st[sw_idx] == `REQ_ST_ISSUED) && !ctl_disable",
+     "sw_due_exp && !ctl_disable", "tb_req_table_equiv"),
+    # two-stage sweep: drain applied although the entry left QUARANTINED since the read
+    ("drain skips same-state check", "sw_due_drn && (st[sw_idx] == `REQ_ST_QUARANTINED) &&",
+     "sw_due_drn &&", "tb_req_table_equiv"),
+    # two-stage sweep: an FLR in the read cycle restarts FLR-based drains
+    ("FLR in read cycle ignored", "!(flr_q && sw_base_flr);", "1'b1;", "tb_req_table_equiv"),
 ]
 
 
