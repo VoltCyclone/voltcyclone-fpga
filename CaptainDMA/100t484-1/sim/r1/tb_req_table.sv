@@ -461,8 +461,9 @@ module tb_req_table;
         @(negedge clk); ctl_disable = 0;
         flr_pulse;
         expect_state("FLR of a Disable-latched entry -> QUARANTINED", 8'd90, `REQ_ST_QUARANTINED);
-        wait (dut.sw_idx == 8'd90); #1;
-        check("Disable-latched FLR drain is 64 s", 64'(dut.sw_q) == 64'd4_000_000_000);
+        // The drain limit is computed in the sweep's read stage (rd_idx, one ahead).
+        wait (dut.rd_idx == 8'd90); #1;
+        check("Disable-latched FLR drain is 64 s", 64'(dut.rd_q) == 64'd4_000_000_000);
         wait_cycles(Q0001 + 2 * SWEEP);
         expect_state("Disable-latched FLR entry still QUARANTINED after Q(0001)", 8'd90, `REQ_ST_QUARANTINED);
 

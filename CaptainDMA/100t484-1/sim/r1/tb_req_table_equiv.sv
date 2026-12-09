@@ -1,7 +1,8 @@
 `timescale 1ns/1ps
 `include "pcileech_req_defs.svh"
 // Lockstep equivalence: req_table_reference.sv (4e2950b) vs the current table
-// (XOR live-value table, sweep decisions from registered state, count stage). Legal random
+// (XOR live-value table, sweep decisions from registered state, count stage, two-stage
+// sweep: read one entry ahead, applied if unchanged). Legal random
 // admit/issue/release/progress/retire traffic, FLR, short completion timeout
 // (code 1) and retires aimed at the entry the sweep expires or drains.
 // The new table applies a retire to its state one edge later than the
@@ -24,11 +25,26 @@ module tb_req_table_equiv;
   .trn_pending(tp_``SUF),.err_bypass(eb_``SUF),.err_release(er_``SUF)
   pcileech_req_table_ref A(`PORTS(a));
   pcileech_req_table     B(`PORTS(b));
-  integer n, cmp=0, live=0, lvt1=0, k, tos=0, cons=0; always @(posedge clk) if (tv_a) tos++;
+  integer n, cmp=0, live=0, lvt1=0, k, tos=0, cons=0, early_flr=0, early_ret=0; always @(posedge clk) if (tv_a) tos++;
   // Count stage: the new counts are the reference's from one cycle earlier; the
   // published n_reserved adds an admission still in the count stage.
   reg [8:0] pnr=0, pni=0, pnq=0;
   reg pret=0; reg [7:0] pret_tag=0; reg [255:0] f_want; integer pend=0;
+  // Entry k will be due (expiry or drain) when the sweep visits it two cycles from
+  // now. This bench drives code 1 without Disable, so every entry shares the limits
+  // the read stage is computing (rd_t, rd_q); one tick of margin covers the time.
+  localparam int TW = 28;   // the table's default W (A and B use defaults)
+  function automatic due_soon(input [7:0] k);
+    reg [33:0] base;
+    // Liveness from the reference: the new table frees a retired entry one edge later.
+    if (A.st[k]==`REQ_ST_ISSUED)
+      due_soon = 34'(B.now - B.issr[k][TW+4:5]) + 1 >= 34'(B.rd_t);
+    else if (A.st[k]==`REQ_ST_QUARANTINED) begin
+      base = B.issr[k][TW+5] ? 34'(B.issr[k][TW+4:5]) : B.fl[k] ? 34'(B.t_flr) : 34'(B.tqr[k]);
+      due_soon = 34'(B.now - base[TW-1:0]) + 1 >= 34'(B.rd_q);
+    end else
+      due_soon = 1'b0;
+  endfunction
   function automatic [7:0] pick(input [1:0] want);   // random tag in a state, else 8'hff marker
     integer j, o; pick=8'hff; o=$urandom;
     for (j=0;j<256;j++) if (A.st[(j+o)&255]==want) begin pick=(j+o)&255; return pick; end
@@ -36,15 +52,27 @@ module tb_req_table_equiv;
   initial begin
     adm_tag=0; adm_host_tag=0; iss_tag=0; rel_tag=0; up_tag=0; lk_tag=0; adm_bc=0; up_remaining=0; adm_la=0; up_next_la=0; adm_tc=0; adm_attr=0;
     repeat(3) @(posedge clk); rst=0;
-    for (n=0;n<400000;n++) begin
+    for (n=0;n<600000;n++) begin
       @(negedge clk);
       adm_valid=0; iss_valid=0; rel_valid=0; up_valid=0; up_retire=0; flr=($urandom%5000)==0;
       if ($urandom%3==0) begin adm_tag=pick(`REQ_ST_FREE); if(adm_tag!=8'hff && !(pret && adm_tag==pret_tag)) begin adm_valid=1; adm_host_tag=$urandom; adm_bc=$urandom; adm_la=$urandom; adm_tc=$urandom; adm_attr=$urandom; end end
       if ($urandom%3==0) begin iss_tag=pick(`REQ_ST_RESERVED); if(iss_tag!=8'hff && !(adm_valid&&adm_tag==iss_tag)) iss_valid=1; end
       if ($urandom%11==0) begin rel_tag=pick(`REQ_ST_RESERVED); if(rel_tag!=8'hff && !(iss_valid&&iss_tag==rel_tag)) rel_valid=1; end
       if ($urandom%6==0) begin up_tag=pick($urandom%2 ? `REQ_ST_ISSUED : `REQ_ST_QUARANTINED); if(up_tag!=8'hff) begin up_valid=1; up_retire=($urandom%4==0); up_remaining=$urandom; up_next_la=$urandom; end end
-      // Bias toward retiring the entry the sweep is visiting this cycle.
       #0.1;
+      // Two-stage sweep: the read stage (rd_idx, one ahead) decides for the entry the
+      // sweep visits next cycle. Change that entry on the read->visit edge: an FLR
+      // while its expiry or its FLR-based drain is due, or a retire that lands on
+      // that edge (requested for the entry two ahead of the visit). Only after the
+      // first 400000 cycles, whose stimulus (random draws included) stays unchanged.
+      if (n >= 400000 && ((B.rd_st==`REQ_ST_ISSUED && !B.rd_iss[0] && B.rd_age_iss >= B.rd_t && $urandom%4==0) ||
+          (B.rd_st==`REQ_ST_QUARANTINED && B.rd_base_flr && B.rd_age_q >= B.rd_q && $urandom%2==0))) begin
+        flr=1; early_flr++;
+      end
+      if (n >= 400000 && due_soon(8'(A.sw_idx+2)) && $urandom%2==0) begin
+        up_tag=8'(A.sw_idx+2); up_valid=1; up_retire=1; up_remaining=0; up_next_la=$urandom; early_ret++;
+      end
+      // Bias toward retiring the entry the sweep is visiting this cycle.
       // Only a live entry can be retired (the lookup reads a pending retire as FREE).
       if ((A.st[A.sw_idx]==`REQ_ST_ISSUED || A.st[A.sw_idx]==`REQ_ST_QUARANTINED) &&
           ((B.sw_expire_raw || B.sw_drain_raw) ? ($urandom%2==0) : ($urandom%64==0))) begin
@@ -81,6 +109,6 @@ module tb_req_table_equiv;
       pret = up_valid && up_retire; pret_tag = up_tag;
       for (k=0;k<256;k++) if (A.st[k]!=`REQ_ST_FREE && A.lvt[k]!==(B.ga[k]^B.gu[k])) begin $display("R1_TB_FAIL live-value mismatch n=%0d tag=%0d",n,k); $fatal(1); end
     end
-    $display("R1_TB_PASS tb_req_table_equiv cycles=%0d live_lookups=%0d update_bank_lookups=%0d timeouts_seen=%0d swept_retires=%0d np_count_above_current=%0d pending_retires=%0d", n, live, lvt1, tos, coll, cons, pend); $finish;
+    $display("R1_TB_PASS tb_req_table_equiv cycles=%0d live_lookups=%0d update_bank_lookups=%0d timeouts_seen=%0d swept_retires=%0d np_count_above_current=%0d pending_retires=%0d read_edge_flrs=%0d read_edge_retires=%0d", n, live, lvt1, tos, coll, cons, pend, early_flr, early_ret); $finish;
   end
 endmodule

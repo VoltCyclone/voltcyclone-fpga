@@ -46,6 +46,13 @@ module pcileech_req_cto_limits #(
     localparam longint QDIS  = Q1110;                               // 64 s
 
     // The modular elapsed counter needs one spare bit above the largest limit.
+    // pcileech_req_table's two-stage sweep decides one cycle before it acts. That is
+    // exact only if nothing issued or quarantined at that edge can already be due,
+    // i.e. every limit is at least 2 ticks (code 0001 has the smallest T and Q).
+    initial if (T0001 < 2 || Q0001 < 2)
+        $fatal(1, "pcileech_req_cto_limits: limits below 2 ticks (T=%0d Q=%0d); raise the tick rate",
+               T0001, Q0001);
+
     initial if (QDIS >= (64'd1 << (W - 1)))
         $fatal(1, "pcileech_req_cto_limits: W=%0d cannot hold Q=%0d ticks", W, QDIS);
 
