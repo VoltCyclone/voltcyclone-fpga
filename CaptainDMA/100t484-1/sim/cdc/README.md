@@ -171,6 +171,12 @@ The IP's own constraints time these paths as `Max Delay Datapath Only`.
 | shadow `i_fifo_43_43_clk2`                   | `userclk1` → `net_clk` | 43       | 43                    |
 | shadow `i_fifo_49_49_clk2`                   | `net_clk` → `userclk1` | 49       | 49                    |
 
+The checker counts the IP's `dout[N]` ports only. When placement replicates
+an output register, Vivado adds a `dout[N]_repN_M_alias` pin on the IP. The
+replica copies a bit that is already counted, and `report_cdc` does not report
+it separately, so the alias pin is not counted. The CaptainDMA 75T, which
+builds the same design, routes with such replicas on the shadow 49 FIFO.
+
 The block-RAM FIFOs have no CDC-15 findings. The distributed-RAM token FIFO
 `i_fifo_1_1_clk2` has none either, because its `dout` has no load: only the
 empty flag is used.
