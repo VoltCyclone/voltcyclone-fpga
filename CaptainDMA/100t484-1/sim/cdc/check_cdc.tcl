@@ -11,6 +11,7 @@
 #           i_cdc_rst_pcie of a pcileech_tlps128_fifo_rst_window.
 #   CDC-15: only inside the four distributed-RAM FIFOs below, one per
 #           connected dout bit (the read-side output register, CE = rd_en).
+#           Replicas that placement makes of those registers do not count.
 #   Info:   only CDC-3 (43) and CDC-9 (7), synchronizers with ASYNC_REG.
 # It also fails when a CDC-11 synchronizer loses a stage or ASYNC_REG on any
 # stage, when a waiver other than FIFO Generator's own CDC-1 waivers on the
@@ -119,7 +120,12 @@ foreach e $expect11 {
 }
 foreach ip $expect15 {
     set used 0
-    foreach p [get_pins -quiet $ip/dout*] { if {[get_nets -quiet -of_objects $p] ne ""} { incr used } }
+    # Count the IP's dout[N] ports only. Placement replication of an output
+    # register adds dout[N]_repN_M_alias pins; those copy a bit, not add one.
+    foreach p [get_pins -quiet $ip/dout*] {
+        if {![regexp {/dout\[[0-9]+\]$} $p]} { continue }
+        if {[get_nets -quiet -of_objects $p] ne ""} { incr used }
+    }
     set n [expr {[info exists n15] && [dict exists $n15 $ip] ? [dict get $n15 $ip] : 0}]
     if {$n != $used} { bad "CDC-15 in $ip: $n findings, $used connected dout bits" } else {
         puts "CDC_CHECK_OK CDC-15 $ip: $n (one per connected dout bit)"
