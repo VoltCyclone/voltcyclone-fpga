@@ -23,17 +23,18 @@ vivado -mode batch -source sim/cdc/check_cdc.tcl -tclargs <routed.dcp> [report_d
 
 ## 75T results
 
-Vivado 2026.1, full generator builds of two donor captures, both at Gen1:
+Vivado 2026.1, a full generator build of one donor capture at Gen1:
 
-- Routed timing passes.
+- Routed timing passes (WNS +0.441 ns, WHS +0.035 ns). Utilization: 48% of
+  LUTs, 13% of registers, 91 of 105 BRAM tiles.
 - The CDC structure matches the 100T's exactly: the same 13 CDC-11 pairs,
   waivers, Info counts and `check_timing` results.
-- On both builds, placement replicated two output registers of the shadow
+- Placement replicated two output registers of the shadow
   `i_fifo_49_49_clk2` (`dout[17]`, `dout[20]`). `report_cdc` still reports 49
   CDC-15 findings, one per data bit. The checker counts `dout[N]` ports only, so
   the replicas' `_repN_M_alias` pins do not count as extra bits. Both checkers
   were fixed for this. Before the fix, the replicas failed the check with "49
-  findings, 51 connected dout bits".
+  findings, 51 connected dout bits". With the fix, the build passes.
 
 ## Not covered
 
