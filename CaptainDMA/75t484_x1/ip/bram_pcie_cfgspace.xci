@@ -4,7 +4,7 @@
     "xci_name": "bram_pcie_cfgspace",
     "component_reference": "xilinx.com:ip:blk_mem_gen:8.4",
     "ip_revision": "7",
-    "gen_directory": "../../../../pcileech_enigma_x1.gen/sources_1/ip/bram_pcie_cfgspace",
+    "gen_directory": "../../../../pcileech_75t484_x1.gen/sources_1/ip/bram_pcie_cfgspace",
     "parameters": {
       "component_parameters": {
         "Component_Name": [ { "value": "bram_pcie_cfgspace", "resolve_type": "user", "usage": "all" } ],
@@ -176,10 +176,10 @@
         "IPCONTEXT": [ { "value": "IP_Flow" } ],
         "IPREVISION": [ { "value": "7" } ],
         "MANAGED": [ { "value": "TRUE" } ],
-        "OUTPUTDIR": [ { "value": "../../../../pcileech_enigma_x1.gen/sources_1/ip/bram_pcie_cfgspace" } ],
+        "OUTPUTDIR": [ { "value": "../../../../pcileech_75t484_x1.gen/sources_1/ip/bram_pcie_cfgspace" } ],
         "SELECTEDSIMMODEL": [ { "value": "" } ],
         "SHAREDDIR": [ { "value": "." } ],
-        "SWVERSION": [ { "value": "2023.2" } ],
+        "SWVERSION": [ { "value": "2023.2.2" } ],
         "SYNTHESISFLOW": [ { "value": "OUT_OF_CONTEXT" } ]
       }
     },

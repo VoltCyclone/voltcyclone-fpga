@@ -4,7 +4,7 @@
     "xci_name": "fifo_74_74_clk1_bar_rd1",
     "component_reference": "xilinx.com:ip:fifo_generator:13.2",
     "ip_revision": "9",
-    "gen_directory": "../../../../pcileech_enigma_x1.gen/sources_1/ip/fifo_74_74_clk1_bar_rd1",
+    "gen_directory": "../../../../pcileech_75t484_x1.gen/sources_1/ip/fifo_74_74_clk1_bar_rd1",
     "parameters": {
       "component_parameters": {
         "Component_Name": [ { "value": "fifo_74_74_clk1_bar_rd1", "resolve_type": "user", "usage": "all" } ],
@@ -397,10 +397,10 @@
         "IPCONTEXT": [ { "value": "IP_Flow" } ],
         "IPREVISION": [ { "value": "9" } ],
         "MANAGED": [ { "value": "TRUE" } ],
-        "OUTPUTDIR": [ { "value": "../../../../pcileech_enigma_x1.gen/sources_1/ip/fifo_74_74_clk1_bar_rd1" } ],
+        "OUTPUTDIR": [ { "value": "../../../../pcileech_75t484_x1.gen/sources_1/ip/fifo_74_74_clk1_bar_rd1" } ],
         "SELECTEDSIMMODEL": [ { "value": "" } ],
         "SHAREDDIR": [ { "value": "." } ],
-        "SWVERSION": [ { "value": "2023.2" } ],
+        "SWVERSION": [ { "value": "2023.2.2" } ],
         "SYNTHESISFLOW": [ { "value": "OUT_OF_CONTEXT" } ]
       }
     },
